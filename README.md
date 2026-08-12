@@ -1,3 +1,5 @@
+
+
 # grocy-mcp
 
 [![PyPI](https://img.shields.io/pypi/v/grocy-mcp)](https://pypi.org/project/grocy-mcp/)
@@ -471,7 +473,7 @@ causes: wrong port, firewall rules, Grocy behind a reverse proxy without proper
 forwarding.
 
 **"No products found matching '...'"**
-The name resolver uses case-insensitive substring matching. Check `grocy stock search`
+The name resolver uses case-insensitive substring matching. Check `grocy discover search products ...`
 to see available product names. You can also pass numeric IDs directly.
 
 **"Multiple products match '...'"**
