@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`stock_add` options**: `best_before_date` (`YYYY-MM-DD` or `YYYY-MM`, meaning the last day of that month), `location`, `price` and `note` are now exposed in the MCP tool and the CLI (`--best-before`, `--location`, `--price`, `--note`)
 - **Testbed layer**: in-repo `testbed/` package for deterministic and provider-backed end-to-end Grocy workflow validation
 - **Demo environment tooling**: disposable Grocy Compose stack, seed profile, reset/bootstrap scripts, and local auth shim for CLI/MCP validation
 - **Scenario assets**: frozen receipt, pantry, and recipe fixtures with golden normalized JSON, confirmation files, and expected outcome assertions
