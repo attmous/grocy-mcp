@@ -1,5 +1,7 @@
 """Tests for GrocyClient."""
 
+import json
+
 import httpx
 import pytest
 
@@ -211,3 +213,15 @@ async def test_url_trailing_slash_normalization(base_url, api_key):
     client = GrocyClient(base_url + "/", api_key)
     assert client._base == base_url + "/api"
     await client._client.aclose()
+
+
+async def test_add_stock_sends_due_date_and_location(client, mock_api):
+    route = mock_api.post("/stock/products/1/add").mock(
+        return_value=httpx.Response(200, json=[{"id": 10}])
+    )
+    await client.add_stock(1, 6, best_before_date="2028-12-31", location_id=21)
+    assert json.loads(route.calls.last.request.content) == {
+        "amount": 6,
+        "best_before_date": "2028-12-31",
+        "location_id": 21,
+    }

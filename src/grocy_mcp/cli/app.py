@@ -388,12 +388,26 @@ def cmd_stock_product_info(product: str = typer.Argument(..., help="Product name
 def cmd_stock_add(
     product: str = typer.Argument(..., help="Product name or ID."),
     amount: float = typer.Argument(..., help="Quantity to add."),
+    best_before: str | None = typer.Option(
+        None, "--best-before", help="Due date, YYYY-MM-DD or YYYY-MM (last day of month)."
+    ),
+    location: str | None = typer.Option(None, "--location", help="Storage location name or ID."),
+    price: float | None = typer.Option(None, "--price", help="Price per quantity unit."),
+    note: str | None = typer.Option(None, "--note", help="Note for the stock entry."),
 ) -> None:
     """Add stock for a product."""
 
     async def _inner():
         async with _client() as client:
-            return await stock_add(client, product, amount)
+            return await stock_add(
+                client,
+                product,
+                amount,
+                best_before_date=best_before,
+                location=location,
+                price=price,
+                note=note,
+            )
 
     _exec(_inner())
 
