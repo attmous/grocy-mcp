@@ -16,6 +16,7 @@ from grocy_mcp.core.stock import (
     stock_search,
     stock_transfer,
 )
+from grocy_mcp.exceptions import GrocyResolveError, GrocyValidationError
 
 
 @pytest.fixture
@@ -87,8 +88,12 @@ async def test_stock_transfer(mock_client):
         patch("grocy_mcp.core.stock.resolve_product", return_value=1),
         patch("grocy_mcp.core.stock.resolve_location", return_value=2),
     ):
+        mock_client.get_stock_entries.return_value = [
+            {"stock_id": "s1", "amount": 3, "best_before_date": "2026-04-01", "location_id": 1}
+        ]
         result = await stock_transfer(mock_client, "Milk", 1.0, "Fridge")
-        mock_client.transfer_stock.assert_called_once_with(1, 1.0, 2)
+        # Grocy requires location_id_from: it is auto-detected from the single stock location.
+        mock_client.transfer_stock.assert_called_once_with(1, 1.0, 2, from_location_id=1)
         assert result
 
 
@@ -158,6 +163,9 @@ async def test_stock_transfer_quotes_names(mock_client):
         patch("grocy_mcp.core.stock.resolve_product", return_value=1),
         patch("grocy_mcp.core.stock.resolve_location", return_value=2),
     ):
+        mock_client.get_stock_entries.return_value = [
+            {"stock_id": "s1", "amount": 3, "best_before_date": "2026-04-01", "location_id": 1}
+        ]
         result = await stock_transfer(mock_client, "Eggs", 3.0, "Fridge")
         assert "'Eggs'" in result
         assert "'Fridge'" in result
@@ -193,3 +201,166 @@ async def test_stock_search_no_results(mock_client):
     ]
     result = await stock_search(mock_client, "Cheese")
     assert "No products found matching 'Cheese'." in result
+
+
+# --- stock_transfer: source resolution ---
+
+ENTRIES = [
+    {"stock_id": "e1", "amount": 5, "best_before_date": "2027-07-15", "location_id": 19},
+    {"stock_id": "e2", "amount": 10, "best_before_date": "2027-08-05", "location_id": 17},
+]
+
+
+@pytest.fixture
+def transfer_client(mock_client):
+    mock_client.transfer_stock.return_value = [{"id": 1}]
+    mock_client.get_stock_entries.return_value = [dict(e) for e in ENTRIES]
+    return mock_client
+
+
+def _patch_resolve(location_ids):
+    """Patch product -> 143 and resolve_location by a name -> id mapping."""
+
+    async def fake_location(_client, name):
+        return location_ids[name]
+
+    return (
+        patch("grocy_mcp.core.stock.resolve_product", return_value=143),
+        patch("grocy_mcp.core.stock.resolve_location", side_effect=fake_location),
+    )
+
+
+async def test_stock_transfer_explicit_from_location(transfer_client):
+    p, loc = _patch_resolve({"Upper": 21, "Lower": 17})
+    with p, loc:
+        await stock_transfer(transfer_client, "Pummaro", 8, "Upper", from_location="Lower")
+    transfer_client.transfer_stock.assert_called_once_with(143, 8, 21, from_location_id=17)
+    transfer_client.get_stock_entries.assert_not_called()
+
+
+async def test_stock_transfer_single_location_is_auto_detected(transfer_client):
+    transfer_client.get_stock_entries.return_value = [dict(ENTRIES[1])]
+    p, loc = _patch_resolve({"Upper": 21})
+    with p, loc:
+        await stock_transfer(transfer_client, "Pummaro", 8, "Upper")
+    transfer_client.transfer_stock.assert_called_once_with(143, 8, 21, from_location_id=17)
+
+
+async def test_stock_transfer_multiple_locations_requires_source(transfer_client):
+    p, loc = _patch_resolve({"Upper": 21})
+    with p, loc, pytest.raises(GrocyResolveError, match="several locations"):
+        await stock_transfer(transfer_client, "Pummaro", 8, "Upper")
+    transfer_client.transfer_stock.assert_not_called()
+
+
+async def test_stock_transfer_no_stock_raises(transfer_client):
+    transfer_client.get_stock_entries.return_value = []
+    p, loc = _patch_resolve({"Upper": 21})
+    with p, loc, pytest.raises(GrocyResolveError, match="No stock"):
+        await stock_transfer(transfer_client, "Pummaro", 8, "Upper")
+
+
+async def test_stock_transfer_ignores_empty_entries(transfer_client):
+    transfer_client.get_stock_entries.return_value = [
+        {"stock_id": "gone", "amount": 0, "best_before_date": "2027-01-01", "location_id": 19},
+        dict(ENTRIES[1]),
+    ]
+    p, loc = _patch_resolve({"Upper": 21})
+    with p, loc:
+        await stock_transfer(transfer_client, "Pummaro", 8, "Upper")
+    transfer_client.transfer_stock.assert_called_once_with(143, 8, 21, from_location_id=17)
+
+
+async def test_stock_transfer_by_due_date_selects_entry(transfer_client):
+    p, loc = _patch_resolve({"Upper": 21})
+    with p, loc:
+        await stock_transfer(transfer_client, "Pummaro", 8, "Upper", best_before_date="2027-08-05")
+    transfer_client.transfer_stock.assert_called_once_with(
+        143, 8, 21, from_location_id=17, stock_entry_id="e2"
+    )
+
+
+async def test_stock_transfer_by_due_month_selects_entry(transfer_client):
+    p, loc = _patch_resolve({"Upper": 21})
+    with p, loc:
+        await stock_transfer(transfer_client, "Pummaro", 8, "Upper", best_before_date="2027-08")
+    transfer_client.transfer_stock.assert_called_once_with(
+        143, 8, 21, from_location_id=17, stock_entry_id="e2"
+    )
+
+
+async def test_stock_transfer_due_date_no_match_lists_available(transfer_client):
+    p, loc = _patch_resolve({"Upper": 21})
+    with p, loc, pytest.raises(GrocyResolveError, match="2027-07-15"):
+        await stock_transfer(transfer_client, "Pummaro", 8, "Upper", best_before_date="2030-01-01")
+    transfer_client.transfer_stock.assert_not_called()
+
+
+async def test_stock_transfer_due_date_matching_several_entries_is_ambiguous(transfer_client):
+    transfer_client.get_stock_entries.return_value = [
+        {"stock_id": "a", "amount": 1, "best_before_date": "2027-08-05", "location_id": 17},
+        {"stock_id": "b", "amount": 1, "best_before_date": "2027-08-05", "location_id": 19},
+    ]
+    p, loc = _patch_resolve({"Upper": 21})
+    with p, loc, pytest.raises(GrocyResolveError, match="Multiple stock entries"):
+        await stock_transfer(transfer_client, "Pummaro", 1, "Upper", best_before_date="2027-08-05")
+    transfer_client.transfer_stock.assert_not_called()
+
+
+async def test_stock_transfer_due_date_disambiguated_by_from_location(transfer_client):
+    transfer_client.get_stock_entries.return_value = [
+        {"stock_id": "a", "amount": 1, "best_before_date": "2027-08-05", "location_id": 17},
+        {"stock_id": "b", "amount": 1, "best_before_date": "2027-08-05", "location_id": 19},
+    ]
+    p, loc = _patch_resolve({"Upper": 21, "Left": 19})
+    with p, loc:
+        await stock_transfer(
+            transfer_client,
+            "Pummaro",
+            1,
+            "Upper",
+            from_location="Left",
+            best_before_date="2027-08-05",
+        )
+    transfer_client.transfer_stock.assert_called_once_with(
+        143, 1, 21, from_location_id=19, stock_entry_id="b"
+    )
+
+
+async def test_stock_transfer_by_stock_entry_id(transfer_client):
+    p, loc = _patch_resolve({"Upper": 21})
+    with p, loc:
+        await stock_transfer(transfer_client, "Pummaro", 8, "Upper", stock_entry_id="e2")
+    transfer_client.transfer_stock.assert_called_once_with(
+        143, 8, 21, from_location_id=17, stock_entry_id="e2"
+    )
+
+
+async def test_stock_transfer_unknown_stock_entry_id(transfer_client):
+    p, loc = _patch_resolve({"Upper": 21})
+    with p, loc, pytest.raises(GrocyResolveError, match="not found"):
+        await stock_transfer(transfer_client, "Pummaro", 8, "Upper", stock_entry_id="nope")
+    transfer_client.transfer_stock.assert_not_called()
+
+
+async def test_stock_transfer_invalid_due_date(transfer_client):
+    p, loc = _patch_resolve({"Upper": 21})
+    with p, loc, pytest.raises(GrocyValidationError, match="Invalid date"):
+        await stock_transfer(transfer_client, "Pummaro", 8, "Upper", best_before_date="08/2027")
+    transfer_client.transfer_stock.assert_not_called()
+
+
+# --- utils.normalize_due_date ---
+
+
+def test_normalize_due_date():
+    from grocy_mcp.core.utils import normalize_due_date
+
+    assert normalize_due_date("2028-12-31") == "2028-12-31"
+    assert normalize_due_date("2028-12") == "2028-12-31"
+    assert normalize_due_date("2028-02") == "2028-02-29"  # leap year
+    assert normalize_due_date("2027-02") == "2027-02-28"
+    assert normalize_due_date(" 2027-08 ") == "2027-08-31"
+    for bad in ("12/2028", "2028-13", "2028-02-30", "", "tomorrow"):
+        with pytest.raises(GrocyValidationError):
+            normalize_due_date(bad)

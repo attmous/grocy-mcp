@@ -115,8 +115,24 @@ class GrocyClient:
         resp = await self._request("POST", f"/stock/products/{product_id}/consume", json=data)
         return resp.json()
 
-    async def transfer_stock(self, product_id: int, amount: float, to_location_id: int) -> Any:
-        data = {"amount": amount, "location_id_to": to_location_id}
+    async def transfer_stock(
+        self,
+        product_id: int,
+        amount: float,
+        to_location_id: int,
+        from_location_id: int | None = None,
+        stock_entry_id: str | None = None,
+    ) -> Any:
+        """Transfer stock between locations.
+
+        Grocy requires ``location_id_from`` for every transfer, so callers should pass
+        ``from_location_id`` (the core layer resolves it automatically when unambiguous).
+        """
+        data: dict[str, Any] = {"amount": amount, "location_id_to": to_location_id}
+        if from_location_id is not None:
+            data["location_id_from"] = from_location_id
+        if stock_entry_id is not None:
+            data["stock_entry_id"] = stock_entry_id
         resp = await self._request("POST", f"/stock/products/{product_id}/transfer", json=data)
         return resp.json()
 
@@ -128,6 +144,11 @@ class GrocyClient:
     async def open_stock(self, product_id: int, amount: float = 1) -> Any:
         data = {"amount": amount}
         resp = await self._request("POST", f"/stock/products/{product_id}/open", json=data)
+        return resp.json()
+
+    async def get_stock_entries(self, product_id: int) -> list[dict]:
+        """Return the individual stock entries (batches) of a product."""
+        resp = await self._request("GET", f"/stock/products/{product_id}/entries")
         return resp.json()
 
     async def get_volatile_stock(self) -> dict:
