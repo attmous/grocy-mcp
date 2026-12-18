@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from grocy_mcp.core.stock import (
+    product_set_disable_own_stock,
     stock_add,
     stock_barcode_lookup,
     stock_consume,
@@ -193,3 +194,15 @@ async def test_stock_search_no_results(mock_client):
     ]
     result = await stock_search(mock_client, "Cheese")
     assert "No products found matching 'Cheese'." in result
+
+
+async def test_product_set_disable_own_stock(mock_client):
+    result = await product_set_disable_own_stock(mock_client, "Milk")
+    mock_client.update_object.assert_awaited_once_with("products", 1, {"no_own_stock": 1})
+    assert "disabled" in result
+
+
+async def test_product_set_disable_own_stock_reenable(mock_client):
+    result = await product_set_disable_own_stock(mock_client, "Milk", disabled=False)
+    mock_client.update_object.assert_awaited_once_with("products", 1, {"no_own_stock": 0})
+    assert "enabled" in result

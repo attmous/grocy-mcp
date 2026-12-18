@@ -133,3 +133,22 @@ async def stock_barcode_lookup(client: GrocyClient, barcode: str) -> str:
     name = product.get("name", f"Barcode {barcode}")
     amount = info.get("stock_amount", 0)
     return f"Barcode {barcode}: {name} — {amount} in stock."
+
+
+async def product_set_disable_own_stock(
+    client: GrocyClient, product: str, disabled: bool = True
+) -> str:
+    """Set the "Disable own stock" property (``no_own_stock``) of a product.
+
+    Args:
+        client: Grocy client.
+        product: Product name or ID.
+        disabled: True to disable own stock for the product, False to re-enable it.
+
+    Returns:
+        A confirmation message.
+    """
+    product_id = await resolve_product(client, product)
+    await client.update_object("products", product_id, {"no_own_stock": 1 if disabled else 0})
+    state = "disabled" if disabled else "enabled"
+    return f"Own stock {state} for '{product}'."
