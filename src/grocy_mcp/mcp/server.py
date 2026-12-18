@@ -187,16 +187,39 @@ def create_mcp_server() -> FastMCP:
             return await stock_consume(client, product, amount)
 
     @mcp.tool()
-    async def stock_transfer_tool(product: str, amount: float, to_location: str) -> str:
+    async def stock_transfer_tool(
+        product: str,
+        amount: float,
+        to_location: str,
+        from_location: str | None = None,
+        best_before_date: str | None = None,
+        stock_entry_id: str | None = None,
+    ) -> str:
         """Move stock of a product to a different storage location.
+
+        The source is auto-detected when the product is stored in exactly one location.
+        If it is spread over several locations, pass from_location, best_before_date or
+        stock_entry_id to say which stock to move.
 
         Args:
             product: Product name (e.g. "Milk") or numeric product ID.
             amount: Quantity to transfer.
             to_location: Destination location name (e.g. "Fridge") or numeric location ID.
+            from_location: Source location name or ID.
+            best_before_date: Move stock from the entry with this due date (YYYY-MM-DD, or
+                YYYY-MM to match a whole month).
+            stock_entry_id: Grocy stock entry ID (stock_id) to move stock from.
         """
         async with _get_client() as client:
-            return await stock_transfer(client, product, amount, to_location)
+            return await stock_transfer(
+                client,
+                product,
+                amount,
+                to_location,
+                from_location=from_location,
+                best_before_date=best_before_date,
+                stock_entry_id=stock_entry_id,
+            )
 
     @mcp.tool()
     async def stock_inventory_tool(product: str, new_amount: float) -> str:

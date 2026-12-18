@@ -417,12 +417,29 @@ def cmd_stock_transfer(
     product: str = typer.Argument(..., help="Product name or ID."),
     amount: float = typer.Argument(..., help="Quantity to transfer."),
     to_location: str = typer.Argument(..., help="Destination location name or ID."),
+    from_location: str | None = typer.Option(
+        None, "--from", help="Source location name or ID (auto-detected if unambiguous)."
+    ),
+    best_before: str | None = typer.Option(
+        None, "--best-before", help="Move from the entry with this due date (YYYY-MM[-DD])."
+    ),
+    stock_entry_id: str | None = typer.Option(
+        None, "--stock-entry-id", help="Grocy stock entry ID to move stock from."
+    ),
 ) -> None:
     """Transfer stock to a different location."""
 
     async def _inner():
         async with _client() as client:
-            return await stock_transfer(client, product, amount, to_location)
+            return await stock_transfer(
+                client,
+                product,
+                amount,
+                to_location,
+                from_location=from_location,
+                best_before_date=best_before,
+                stock_entry_id=stock_entry_id,
+            )
 
     _exec(_inner())
 
