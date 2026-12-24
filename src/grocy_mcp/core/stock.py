@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from grocy_mcp.client import GrocyClient
 from grocy_mcp.core.resolve import resolve_location, resolve_product
+from grocy_mcp.core.utils import normalize_due_date
+from grocy_mcp.exceptions import GrocyResolveError
 
 
 async def stock_overview(client: GrocyClient) -> str:
@@ -83,12 +85,103 @@ async def stock_consume(client: GrocyClient, product: str, amount: float, **kwar
     return f"Consumed {amount} of '{product}' from stock."
 
 
-async def stock_transfer(client: GrocyClient, product: str, amount: float, to_location: str) -> str:
-    """Transfer stock to a different location."""
+def _describe_entries(entries: list[dict]) -> str:
+    return ", ".join(
+        f"{e.get('amount')} @ location {e.get('location_id')} "
+        f"(best before {e.get('best_before_date')}, entry {e.get('stock_id')})"
+        for e in entries
+    )
+
+
+async def stock_transfer(
+    client: GrocyClient,
+    product: str,
+    amount: float,
+    to_location: str,
+    from_location: str | None = None,
+    best_before_date: str | None = None,
+    stock_entry_id: str | None = None,
+) -> str:
+    """Transfer stock to a different location.
+
+    Grocy needs to know where the stock currently is. The source is determined as follows:
+
+    1. ``stock_entry_id`` given: that exact entry is moved (its location is the source).
+    2. ``best_before_date`` given: the single entry with that due date (optionally restricted
+       to ``from_location``) is moved.
+    3. ``from_location`` given: stock is taken from that location (oldest due date first).
+    4. Otherwise the product must be stored in exactly one location, which is used as source.
+
+    Args:
+        client: Grocy client.
+        product: Product name or numeric ID.
+        amount: Quantity to transfer.
+        to_location: Destination location name or ID.
+        from_location: Source location name or ID.
+        best_before_date: Select the entry with this due date (``YYYY-MM-DD`` or ``YYYY-MM``,
+            matched against the whole month for the latter).
+        stock_entry_id: Grocy stock entry ID (``stock_id``) to move stock from.
+
+    Raises:
+        GrocyResolveError: If the source cannot be determined unambiguously.
+    """
     product_id = await resolve_product(client, product)
-    location_id = await resolve_location(client, to_location)
-    await client.transfer_stock(product_id, amount, location_id)
-    return f"Transferred {amount} of '{product}' to location '{to_location}'."
+    to_location_id = await resolve_location(client, to_location)
+    from_location_id = (
+        await resolve_location(client, from_location) if from_location is not None else None
+    )
+
+    if stock_entry_id is not None or best_before_date is not None or from_location_id is None:
+        entries = await client.get_stock_entries(product_id)
+        entries = [e for e in entries if float(e.get("amount") or 0) > 0]
+
+        if stock_entry_id is not None:
+            matches = [e for e in entries if str(e.get("stock_id")) == stock_entry_id]
+            if not matches:
+                raise GrocyResolveError(
+                    f"Stock entry '{stock_entry_id}' not found for '{product}'. "
+                    f"Available: {_describe_entries(entries) or 'none'}."
+                )
+        else:
+            matches = entries
+            if from_location_id is not None:
+                matches = [e for e in matches if e.get("location_id") == from_location_id]
+            if best_before_date is not None:
+                wanted = best_before_date.strip()
+                exact = normalize_due_date(wanted)  # validates the format
+                if len(wanted) == 7:  # YYYY-MM: match the whole month
+                    matches = [
+                        e for e in matches if str(e.get("best_before_date", "")).startswith(wanted)
+                    ]
+                else:
+                    matches = [e for e in matches if e.get("best_before_date") == exact]
+            if not matches:
+                raise GrocyResolveError(
+                    f"No stock of '{product}' matches the given source. "
+                    f"Available: {_describe_entries(entries) or 'none'}."
+                )
+
+        locations = {e.get("location_id") for e in matches}
+        if best_before_date is not None and stock_entry_id is None and len(matches) > 1:
+            raise GrocyResolveError(
+                f"Multiple stock entries of '{product}' match that due date: "
+                f"{_describe_entries(matches)}. Pass from_location or stock_entry_id."
+            )
+        if len(locations) > 1:
+            raise GrocyResolveError(
+                f"'{product}' is stored in several locations: {_describe_entries(matches)}. "
+                "Specify from_location (or stock_entry_id) to choose the source."
+            )
+        from_location_id = locations.pop()
+        if stock_entry_id is None and best_before_date is not None:
+            stock_entry_id = str(matches[0]["stock_id"])
+
+    kwargs: dict = {"from_location_id": from_location_id}
+    if stock_entry_id is not None:
+        kwargs["stock_entry_id"] = stock_entry_id
+    await client.transfer_stock(product_id, amount, to_location_id, **kwargs)
+    source = f" from '{from_location}'" if from_location is not None else ""
+    return f"Transferred {amount} of '{product}'{source} to location '{to_location}'."
 
 
 async def stock_inventory(client: GrocyClient, product: str, new_amount: float) -> str:

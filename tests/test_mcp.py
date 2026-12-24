@@ -186,3 +186,49 @@ async def test_file_download_tool_returns_base64(monkeypatch):
     payload = result.structured_content.get("result", result.structured_content)
     assert payload["group"] == "productpictures"
     assert payload["content_type"] == "text/plain"
+
+
+def _fake_client_factory(recorder):
+    @asynccontextmanager
+    async def fake_client():
+        class Client:
+            async def get_objects(self, entity: str):
+                if entity == "products":
+                    return [{"id": 35, "name": "Tomatoes"}]
+                return [{"id": 21, "name": "Upper half"}, {"id": 17, "name": "Lower half"}]
+
+            async def get_stock_entries(self, product_id):
+                return [
+                    {
+                        "stock_id": "s1",
+                        "amount": 10,
+                        "best_before_date": "2027-08-05",
+                        "location_id": 17,
+                    }
+                ]
+
+            async def transfer_stock(self, product_id, amount, to_location_id, **kwargs):
+                recorder.append(("transfer", product_id, amount, to_location_id, kwargs))
+                return [{"id": 1}]
+
+        yield Client()
+
+    return fake_client
+
+
+async def test_stock_transfer_tool_exposes_and_forwards_source(monkeypatch):
+    mcp = create_mcp_server()
+    calls = []
+    monkeypatch.setattr("grocy_mcp.mcp.server._get_client", _fake_client_factory(calls))
+
+    tool = await mcp.get_tool("stock_transfer_tool")
+    assert {"from_location", "best_before_date", "stock_entry_id"} <= set(
+        tool.parameters["properties"]
+    )
+    assert tool.parameters["required"] == ["product", "amount", "to_location"]
+
+    await mcp.call_tool(
+        "stock_transfer_tool",
+        {"product": "Tomatoes", "amount": 8, "to_location": "Upper", "best_before_date": "2027-08"},
+    )
+    assert calls == [("transfer", 35, 8, 21, {"from_location_id": 17, "stock_entry_id": "s1"})]

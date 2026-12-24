@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`stock_transfer`**: Grocy requires `location_id_from`, which was never sent, so every transfer failed with "A transfer from location is required". The source location is now auto-detected from the product's stock entries when unambiguous, or can be chosen with `from_location`, `best_before_date` or `stock_entry_id`.
+
 ### Added
 
+- **`stock_transfer` options**: `from_location`, `best_before_date` and `stock_entry_id` in MCP and CLI (`--from`, `--best-before`, `--stock-entry-id`)
+- **Client**: `get_stock_entries()` for per-batch stock entries
 - **Testbed layer**: in-repo `testbed/` package for deterministic and provider-backed end-to-end Grocy workflow validation
 - **Demo environment tooling**: disposable Grocy Compose stack, seed profile, reset/bootstrap scripts, and local auth shim for CLI/MCP validation
 - **Scenario assets**: frozen receipt, pantry, and recipe fixtures with golden normalized JSON, confirmation files, and expected outcome assertions
