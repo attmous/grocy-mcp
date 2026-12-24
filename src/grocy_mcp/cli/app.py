@@ -65,6 +65,7 @@ from grocy_mcp.core.shopping import (
     shopping_list_view,
 )
 from grocy_mcp.core.stock import (
+    product_set_disable_own_stock,
     stock_add,
     stock_barcode_lookup,
     stock_consume,
@@ -451,6 +452,20 @@ def cmd_stock_open(
     async def _inner():
         async with _client() as client:
             return await stock_open(client, product, amount)
+
+    _exec(_inner())
+
+
+@stock_app.command("disable-own-stock")
+def cmd_stock_disable_own_stock(
+    product: str = typer.Argument(..., help="Product name or ID."),
+    enable: bool = typer.Option(False, "--enable", help="Re-enable own stock instead."),
+) -> None:
+    """Set the "Disable own stock" property of a product."""
+
+    async def _inner():
+        async with _client() as client:
+            return await product_set_disable_own_stock(client, product, not enable)
 
     _exec(_inner())
 

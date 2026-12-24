@@ -72,6 +72,7 @@ from grocy_mcp.core.shopping import (
     shopping_list_view,
 )
 from grocy_mcp.core.stock import (
+    product_set_disable_own_stock,
     stock_add,
     stock_barcode_lookup,
     stock_consume,
@@ -222,6 +223,20 @@ def create_mcp_server() -> FastMCP:
         """
         async with _get_client() as client:
             return await stock_open(client, product, amount)
+
+    @mcp.tool()
+    async def product_set_disable_own_stock_tool(product: str, disabled: bool = True) -> str:
+        """Set the "Disable own stock" property of a product.
+
+        When enabled, the product itself cannot hold stock (typically a parent product whose
+        stock is tracked through its sub-products).
+
+        Args:
+            product: Product name (e.g. "Milk") or numeric product ID.
+            disabled: True to disable own stock (default), False to allow own stock again.
+        """
+        async with _get_client() as client:
+            return await product_set_disable_own_stock(client, product, disabled)
 
     @mcp.tool()
     async def stock_search_tool(query: str) -> str:
