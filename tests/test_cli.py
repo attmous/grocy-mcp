@@ -686,3 +686,30 @@ def test_discover_describe_entity_json_output():
 
     data = json.loads(result.output)
     assert data["entity"] == "products"
+
+
+def _invoke_stock(fn_name, args):
+    with patch(f"grocy_mcp.cli.app.{fn_name}", new_callable=AsyncMock) as mock_fn:
+        mock_fn.return_value = "ok"
+        with patch("grocy_mcp.cli.app._client") as mock_client_factory:
+            mock_client = MagicMock()
+            mock_client_factory.return_value.__aenter__.return_value = mock_client
+            result = runner.invoke(app, ["stock", *args])
+    return result, mock_fn, mock_client
+
+
+def test_stock_add_command_passes_due_date_and_location():
+    result, mock_fn, client = _invoke_stock(
+        "stock_add",
+        ["add", "Tomatoes", "6", "--best-before", "2028-12", "--location", "Upper", "--price", "2"],
+    )
+    assert result.exit_code == 0
+    mock_fn.assert_awaited_once_with(
+        client,
+        "Tomatoes",
+        6.0,
+        best_before_date="2028-12",
+        location="Upper",
+        price=2.0,
+        note=None,
+    )

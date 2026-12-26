@@ -16,6 +16,7 @@ from grocy_mcp.core.stock import (
     stock_search,
     stock_transfer,
 )
+from grocy_mcp.exceptions import GrocyValidationError
 
 
 @pytest.fixture
@@ -193,3 +194,66 @@ async def test_stock_search_no_results(mock_client):
     ]
     result = await stock_search(mock_client, "Cheese")
     assert "No products found matching 'Cheese'." in result
+
+
+# --- stock_add: due date / location / price / note ---
+
+
+async def test_stock_add_with_due_date_location_price_note(mock_client):
+    with (
+        patch("grocy_mcp.core.stock.resolve_product", return_value=35),
+        patch("grocy_mcp.core.stock.resolve_location", return_value=21) as mock_loc,
+    ):
+        result = await stock_add(
+            mock_client,
+            "Tomatoes",
+            6,
+            best_before_date="2028-12-31",
+            location="Upper half",
+            price=1.5,
+            note="bulk",
+        )
+    mock_loc.assert_called_once_with(mock_client, "Upper half")
+    mock_client.add_stock.assert_called_once_with(
+        35, 6, best_before_date="2028-12-31", location_id=21, price=1.5, note="bulk"
+    )
+    assert "2028-12-31" in result
+    assert "'Upper half'" in result
+
+
+async def test_stock_add_month_only_due_date_uses_last_day(mock_client):
+    with patch("grocy_mcp.core.stock.resolve_product", return_value=35):
+        await stock_add(mock_client, "Tomatoes", 6, best_before_date="2028-12")
+    mock_client.add_stock.assert_called_once_with(35, 6, best_before_date="2028-12-31")
+
+
+async def test_stock_add_invalid_due_date_rejected_before_api_call(mock_client):
+    with (
+        patch("grocy_mcp.core.stock.resolve_product", return_value=35),
+        pytest.raises(GrocyValidationError, match="Invalid date"),
+    ):
+        await stock_add(mock_client, "Tomatoes", 6, best_before_date="12/2028")
+    mock_client.add_stock.assert_not_called()
+
+
+async def test_stock_add_without_options_sends_only_amount(mock_client):
+    with patch("grocy_mcp.core.stock.resolve_product", return_value=1):
+        result = await stock_add(mock_client, "Milk", 2.0)
+    mock_client.add_stock.assert_called_once_with(1, 2.0)
+    assert "best before" not in result
+
+
+# --- utils.normalize_due_date ---
+
+
+def test_normalize_due_date():
+    from grocy_mcp.core.utils import normalize_due_date
+
+    assert normalize_due_date("2028-12-31") == "2028-12-31"
+    assert normalize_due_date("2028-12") == "2028-12-31"
+    assert normalize_due_date("2028-02") == "2028-02-29"  # leap year
+    assert normalize_due_date("2027-02") == "2027-02-28"
+    assert normalize_due_date(" 2027-08 ") == "2027-08-31"
+    for bad in ("12/2028", "2028-13", "2028-02-30", "", "tomorrow"):
+        with pytest.raises(GrocyValidationError):
+            normalize_due_date(bad)

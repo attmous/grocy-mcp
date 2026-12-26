@@ -165,15 +165,35 @@ def create_mcp_server() -> FastMCP:
             return await stock_product_info(client, product)
 
     @mcp.tool()
-    async def stock_add_tool(product: str, amount: float) -> str:
+    async def stock_add_tool(
+        product: str,
+        amount: float,
+        best_before_date: str | None = None,
+        location: str | None = None,
+        price: float | None = None,
+        note: str | None = None,
+    ) -> str:
         """Add stock for a product (e.g. after a purchase).
 
         Args:
             product: Product name (e.g. "Milk") or numeric product ID.
             amount: Quantity to add (e.g. 2.0 for two units).
+            best_before_date: Due date as YYYY-MM-DD or YYYY-MM (a bare month means its
+                last day). Defaults to the product's default due date.
+            location: Storage location name or ID. Defaults to the product's default location.
+            price: Price per stock quantity unit.
+            note: Optional note stored on the stock entry.
         """
         async with _get_client() as client:
-            return await stock_add(client, product, amount)
+            return await stock_add(
+                client,
+                product,
+                amount,
+                best_before_date=best_before_date,
+                location=location,
+                price=price,
+                note=note,
+            )
 
     @mcp.tool()
     async def stock_consume_tool(product: str, amount: float) -> str:

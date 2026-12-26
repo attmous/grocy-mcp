@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from grocy_mcp.client import GrocyClient
 from grocy_mcp.core.resolve import resolve_location, resolve_product
+from grocy_mcp.core.utils import normalize_due_date
 
 
 async def stock_overview(client: GrocyClient) -> str:
@@ -69,11 +70,46 @@ async def stock_product_info(client: GrocyClient, product: str) -> str:
     return f"Product: {name}\n  In stock: {amount}\n  Next best before: {best_before}"
 
 
-async def stock_add(client: GrocyClient, product: str, amount: float, **kwargs) -> str:
-    """Add stock for a product."""
+async def stock_add(
+    client: GrocyClient,
+    product: str,
+    amount: float,
+    best_before_date: str | None = None,
+    location: str | None = None,
+    price: float | None = None,
+    note: str | None = None,
+    **kwargs,
+) -> str:
+    """Add stock for a product.
+
+    Args:
+        client: Grocy client.
+        product: Product name or numeric ID.
+        amount: Quantity to add.
+        best_before_date: Due date as ``YYYY-MM-DD`` or ``YYYY-MM`` (last day of the month).
+            When omitted Grocy applies the product's default.
+        location: Storage location name or ID. When omitted Grocy uses the product's default.
+        price: Price per stock quantity unit.
+        note: Optional note stored on the stock entry.
+    """
     product_id = await resolve_product(client, product)
+    if best_before_date is not None:
+        kwargs["best_before_date"] = normalize_due_date(best_before_date)
+    if location is not None:
+        kwargs["location_id"] = await resolve_location(client, location)
+    if price is not None:
+        kwargs["price"] = price
+    if note is not None:
+        kwargs["note"] = note
     await client.add_stock(product_id, amount, **kwargs)
-    return f"Added {amount} of '{product}' to stock."
+
+    details = []
+    if "best_before_date" in kwargs:
+        details.append(f"best before {kwargs['best_before_date']}")
+    if location is not None:
+        details.append(f"location '{location}'")
+    suffix = f" ({', '.join(details)})" if details else ""
+    return f"Added {amount} of '{product}' to stock{suffix}."
 
 
 async def stock_consume(client: GrocyClient, product: str, amount: float, **kwargs) -> str:
