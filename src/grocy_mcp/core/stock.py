@@ -6,6 +6,15 @@ from grocy_mcp.client import GrocyClient
 from grocy_mcp.core.resolve import resolve_location, resolve_product
 
 
+def _stock_item_name(item: dict) -> str:
+    product = item.get("product") or {}
+    return (
+        product.get("name")
+        or item.get("name")
+        or f"Product {item.get('product_id', item.get('id'))}"
+    )
+
+
 async def stock_overview(client: GrocyClient) -> str:
     """Return a formatted overview of current stock."""
     items = await client.get_stock()
@@ -13,42 +22,43 @@ async def stock_overview(client: GrocyClient) -> str:
         return "No stock found."
     lines = ["Current stock:"]
     for item in items:
-        product = item.get("product") or {}
-        name = product.get("name", f"Product {item.get('product_id')}")
+        name = _stock_item_name(item)
         amount = item.get("amount", 0)
-        lines.append(f"  [{item.get('product_id', '?')}] {name} — {amount}")
+        due = item.get("best_before_date")
+        suffix = f" (best before {due})" if due else ""
+        lines.append(f"  [{item.get('product_id', '?')}] {name} — {amount}{suffix}")
     return "\n".join(lines)
 
 
 async def stock_expiring(client: GrocyClient) -> str:
-    """Return products that are expiring soon or already expired."""
+    """Return products due soon, overdue, expired, or below minimum stock."""
     volatile = await client.get_volatile_stock()
-    expiring = volatile.get("expiring_products", [])
+    # Grocy 4.x returns due_products/overdue_products; keep expiring_products for older instances.
+    due = volatile.get("due_products") or volatile.get("expiring_products") or []
+    overdue = volatile.get("overdue_products", [])
     expired = volatile.get("expired_products", [])
     missing = volatile.get("missing_products", [])
 
     lines = []
 
-    if expiring:
-        lines.append("Expiring soon:")
-        for item in expiring:
-            product = item.get("product") or {}
-            name = product.get("name", f"Product {item.get('product_id')}")
-            lines.append(f"  {name}")
+    def add_section(title: str, items: list[dict], show_date: bool = False) -> None:
+        if not items:
+            return
+        lines.append(title)
+        for item in items:
+            name = _stock_item_name(item)
+            details = []
+            if show_date and item.get("best_before_date"):
+                details.append(f"best before {item['best_before_date']}")
+            if item.get("amount_missing") not in (None, ""):
+                details.append(f"{item['amount_missing']} missing")
+            suffix = f" — {', '.join(details)}" if details else ""
+            lines.append(f"  {name}{suffix}")
 
-    if expired:
-        lines.append("Expired:")
-        for item in expired:
-            product = item.get("product") or {}
-            name = product.get("name", f"Product {item.get('product_id')}")
-            lines.append(f"  {name}")
-
-    if missing:
-        lines.append("Missing (below min stock):")
-        for item in missing:
-            product = item.get("product") or {}
-            name = product.get("name", f"Product {item.get('product_id')}")
-            lines.append(f"  {name}")
+    add_section("Due soon:", due, show_date=True)
+    add_section("Overdue:", overdue, show_date=True)
+    add_section("Expired:", expired, show_date=True)
+    add_section("Missing (below min stock):", missing)
 
     if not lines:
         return "No expiring, expired, or missing products found."
