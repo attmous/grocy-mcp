@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`stock_expiring` on Grocy 4.x**: read `due_products`/`overdue_products` (keeping `expiring_products` for older instances), show best-before dates and missing amounts, and include best-before dates in `stock_overview`
+
 ### Added
 
 - **Testbed layer**: in-repo `testbed/` package for deterministic and provider-backed end-to-end Grocy workflow validation

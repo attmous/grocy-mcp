@@ -22,12 +22,32 @@ from grocy_mcp.core.stock import (
 def mock_client():
     client = AsyncMock()
     client.get_stock.return_value = [
-        {"product_id": 1, "amount": 3, "product": {"id": 1, "name": "Milk", "location_id": 1}}
+        {
+            "product_id": 1,
+            "amount": 3,
+            "best_before_date": "2026-12-31",
+            "product": {"id": 1, "name": "Milk", "location_id": 1},
+        }
     ]
     client.get_volatile_stock.return_value = {
-        "expiring_products": [{"product_id": 1, "amount": 3, "product": {"id": 1, "name": "Milk"}}],
+        "due_products": [
+            {
+                "product_id": 1,
+                "amount": 3,
+                "best_before_date": "2026-12-31",
+                "product": {"id": 1, "name": "Milk"},
+            }
+        ],
+        "overdue_products": [
+            {
+                "product_id": 2,
+                "amount": 1,
+                "best_before_date": "2026-12-20",
+                "product": {"id": 2, "name": "Bread"},
+            }
+        ],
         "expired_products": [],
-        "missing_products": [],
+        "missing_products": [{"id": 3, "name": "Eggs", "amount_missing": 6}],
     }
     client.get_objects.return_value = [
         {"id": 1, "name": "Milk"},
@@ -42,9 +62,27 @@ async def test_stock_overview(mock_client):
     result = await stock_overview(mock_client)
     assert "Milk" in result
     assert "3" in result
+    assert "2026-12-31" in result
 
 
 async def test_stock_expiring(mock_client):
+    result = await stock_expiring(mock_client)
+    assert "Due soon:" in result
+    assert "Milk" in result
+    assert "2026-12-31" in result
+    assert "Overdue:" in result
+    assert "Bread" in result
+    assert "2026-12-20" in result
+    assert "Eggs" in result
+    assert "6 missing" in result
+
+
+async def test_stock_expiring_legacy_expiring_key(mock_client):
+    mock_client.get_volatile_stock.return_value = {
+        "expiring_products": [{"product_id": 1, "amount": 3, "product": {"id": 1, "name": "Milk"}}],
+        "expired_products": [],
+        "missing_products": [],
+    }
     result = await stock_expiring(mock_client)
     assert "Milk" in result
 

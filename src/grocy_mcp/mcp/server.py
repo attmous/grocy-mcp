@@ -145,9 +145,8 @@ def create_mcp_server() -> FastMCP:
 
     @mcp.tool()
     async def stock_expiring_tool() -> str:
-        """List products that are expiring soon, already expired, or below minimum stock.
-
-        Useful for daily checks or deciding what to consume or restock first.
+        """List products that are due soon, overdue, expired, or below minimum stock.
+        Includes best-before dates. Useful for daily checks or deciding what to consume or restock first.
         """
         async with _get_client() as client:
             return await stock_expiring(client)
